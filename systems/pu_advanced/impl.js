@@ -1,22 +1,8 @@
-/*
-from() output:
-{
-	result -- One of these values:
-		"success" (Success type)
-		"success_nonstandard" (Success type, for inputs that are parsable but go against convention or specification)
-		"bad input" (Error type, For inputs outside the set the system describes)
-		"multiple valid" (Error type, For inputs that can refer to more than one number)
-		"output too large" (Error type, For outputs that are too large. Try not to output anything with more than 2000 characters.)
-	reason -- if result is an error type, a reason for the fail can optionally be left here
-	output -- the output as a string, only included if result is a success type
-}
-*/
-
 systems["pu_advanced"] = {
-	"to": function(input_num) {
-		if (!input_num.value.is_positive()) throw new InputUnrepresentableError("Input must be positive");
-		if (!input_num.value.is_int()) throw new InputUnrepresentableError("Input must be an integer");
-		let num = input_num.value.int_part();
+	"to": function(input) {
+		if (!input.value.is_positive()) throw new InputUnrepresentableError("Input must be positive");
+		if (!input.value.is_int()) throw new InputUnrepresentableError("Input must be an integer");
+		let num = input.value.to_int();
 		if (num > 50_000n) throw new OutputTooLargeError();
 		let output_list = [];
 		function num_word(word, size) {

@@ -1,8 +1,8 @@
 systems["nasin_nanpa_kijetesantakalu"] = {
-	"to": function(input_num) {
-		if (input_num.value.is_negative()) throw new InputUnrepresentableError("Input cannot be negative");
-		if (!input_num.value.is_int()) throw new InputUnrepresentableError("reason": "Input must be an integer");
-		return {"result": "success", "output": Array(to_base(input_num.value.int_part(), 6).length).fill("kijetesantakalu").join(" ")};
+	"to": function(input) {
+		if (input.value.is_negative()) throw new InputUnrepresentableError("Input cannot be negative");
+		if (!input.value.is_int()) throw new InputUnrepresentableError("reason": "Input must be an integer");
+		return {"result": "success", "output": Array(to_base(input.value.to_int(), 6).length).fill("kijetesantakalu").join(" ")};
 	},
 
 	"from": function(string, base) {
