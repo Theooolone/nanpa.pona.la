@@ -1,22 +1,15 @@
 systems["nasin_nanpa_kijetesantakalu"] = {
-	"to": function(numstr, base) {
-		let num = numstring_to_bigint(numstr, base);
-		if (num < 0) return {"result": "unrepresentable", "reason": "Input cannot be negative"};
-		if (!is_numstring_int(numstr)) return {"result": "unrepresentable", "reason": "Input must be an integer"};
-		let outstr = to_base(num, 6);
-
-		return {"result": "success", "output": Array(outstr.length).fill("kijetesantakalu").join(" ")};
+	"to": function(input_num) {
+		if (input_num.value.is_negative()) throw new InputUnrepresentableError("Input cannot be negative");
+		if (!input_num.value.is_int()) throw new InputUnrepresentableError("reason": "Input must be an integer");
+		return {"result": "success", "output": Array(to_base(input_num.value.int_part(), 6).length).fill("kijetesantakalu").join(" ")};
 	},
 
 	"from": function(string, base) {
 		const words = split_words(string);
 		const validWords = new Set(["kijetesantakalu", "kijetesantakaLU", "kijetesantaKAlu", "kijetesanTAkalu", "kijeteSANtakalu", "kijeTEsantakalu", "kiJEtesantakalu"]);
-		if (!words.every((word) => validWords.has(word))) {
-			return {"result": "bad input", "reason": "Input contains unknown words"};
-		}
-		if (words.includes("kijetesantakalu")) {
-			return {"result": "multiple valid", "reason": "Cannot resolve digits without stress denoted"};
-		}
+		if (!words.every((word) => validWords.has(word))) throw new InputParseError("Input contains unknown words");
+		if (words.includes("kijetesantakalu")) throw new MultiplePossibleOutputsError("Cannot resolve digits without stress denoted");
 
 		words.forEach((word, i) => {
 			if (word == "kijetesantakaLU") words[i] = "0";
@@ -27,6 +20,6 @@ systems["nasin_nanpa_kijetesantakalu"] = {
 			if (word == "kiJEtesantakalu") words[i] = "5";
 		});
 
-		return {"result": "success", "output": numstring_to_bigint(words.join(""), 6)};
+		return numstring_to_bigint(words.join(""), 6);
 	}
 }
