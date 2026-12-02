@@ -38,13 +38,20 @@ class Fraction {
 		return new Fraction(this.d, this.n);
 	}
 
+	int_power(int) {
+		if (int < 0n) {
+			return this.int_power(-int).inverse();
+		}
+		return new Fraction(this.n ** int, this.d ** int);
+	}
+
 	// BigInt input
 	mod(m) {
 		return new Fraction(this.n % (m * this.d), this.d);
 	}
 
 	// Truncates value (rounds towards zero)
-	to_int() {
+	truncate() {
 		return this.subtract(this.mod(1n)).n;
 	}
 
@@ -74,8 +81,54 @@ class Fraction {
 		return this.is_negative() ? this.negate() : this;
 	}
 
+	terminates(base = 10n) {
+		let d = this.d;
+		let g = gcd(d, base);
+		while (g > 1n) {
+			while (d % g === 0n) d /= g;
+			g = gcd(d, base);
+		}
+		return d === 1n;
+	}
+
+	expect_positive(message = "Input must be positive") {
+		if (!this.is_positive()) throw new InputUnrepresentableError(message);
+		return this;
+	}
+
+	expect_nonnegative(message = "Input must not be negative") {
+		if (this.is_negative()) throw new InputUnrepresentableError(message);
+		return this;
+	}
+
+	expect_int(message = "Input must be an integer") {
+		if (!this.is_int()) throw new InputUnrepresentableError(message);
+		return this;
+	}
+
+	expect_int_and_get(message = "Input must be an integer") {
+		return this.expect_int(message).n;
+	}
+
+	expect_terminates(base, message = "Input must terminate") {
+		if (!this.terminates(base)) throw new InputUnrepresentableError(message);
+	}
+
+	expect_terminates_and_get(base, message = "Input must terminate") {
+		this.expect_terminates(base, message);
+		let f = this.abs();
+		let output = 0n;
+		while (true) {
+			f = f.mod(1n).multiply(new Fraction(base));
+			if (f.is_zero()) break;
+			output *= base;
+			output += f.truncate();
+		}
+		return output;
+	}
+
 	toString() {
-		let int_part = this.to_int();
+		let int_part = this.truncate();
 		if (int_part !== 0n) {
 			let frac_part = this.mod(1n).abs();
 			return `${int_part} ${frac_part.n}/${frac_part.d}`;
@@ -83,6 +136,45 @@ class Fraction {
 			return `${this.n}/${this.d}`;
 		}
 	}
+}
+
+const small_roots = new Map([
+	["4,2", 2n],
+	["9,2", 3n],
+	["16,2", 4n],
+	["25,2", 5n],
+	["36,2", 6n],
+	["49,2", 7n],
+	["64,2", 8n],
+	["81,2", 9n],
+	["100,2", 10n],
+	["8,3", 2n],
+	["27,3", 3n],
+	["64,3", 4n],
+	["16,4", 2n],
+	["81,4", 3n],
+	["32,5", 2n],
+	["64,6", 2n]
+]);
+
+function bigint_pow_fraction(base, exponent) {
+	if (exponent.is_negative()) {
+		return bigint_pow_fraction(base, exponent.negate()).inverse();
+	}
+	if (exponent.is_int()) {
+		return new Fraction(base ** exponent.n);
+	}
+	if (exponent.n > 1n) {
+		return bigint_pow_fraction(base, new Fraction(1n, exponent.d)).int_power(exponent.n);
+	}
+	if (base < 2n || base > 100n) {
+		throw new RangeError("Invalid base");
+	}
+	let result = small_roots.get(`${base},${exponent.d}`);
+	if (typeof result === "undefined") {
+		throw new InputParseError("Input is irrational")
+	}
+	return new Fraction(result);
 }
 
 class InputParseError extends Error {
@@ -134,16 +226,16 @@ const EXPONENT_MARKER = "e";
 class InputNumber {
 	constructor(string, base) {
 		this.input = string;
-		this.input_base = base;
+		this.base = base;
 
 		let int_and_frac_part = string.split(RADIX);
 		if (int_and_frac_part.length > 2) throw new InputParseError("Only one radix point allowed");
 		this.input_int_part = int_and_frac_part[0];
 		this.input_frac_part = int_and_frac_part[1]; // Can be undefined
 
-		let negative = false;
+		this.negative = false;
 		if (this.input_int_part[0] === "-") {
-			negative = true;
+			this.negative = true;
 			this.input_int_part = this.input_int_part.slice(1);
 		}
 
@@ -152,24 +244,28 @@ class InputNumber {
 
 		this.int_part_digits = this.input_int_part.replaceAll(GROUP_SEPERATOR, "");
 
-		// These two not included as an object parameter as they differ in the case of values with "r9".
-		// Example: "0.r9" should have an integer part of 1n. input_int_part should be 0 because it should exactly reflect what is entered.
-		let int_part = digits_to_bigint(this.int_part_digits, base);
-		let frac_part = fractional_part_to_fraction(int_and_frac_part[1] ?? "0", base);
-
-		if (negative) {
-			frac_part.n = -frac_part.n;
-			int_part = -int_part;
-		}
-
 		if (this.input_frac_part) {
 			let repeating_and_nonrepeating_part = this.input_frac_part.split(REPETEND_MARKER);
 			if (repeating_and_nonrepeating_part.length > 2) throw new InputParseError("Only one repetend marker allowed");
 			this.input_frac_part_non_repetend = repeating_and_nonrepeating_part[0];
 			this.input_frac_part_repetend = repeating_and_nonrepeating_part[1]; // Can be undefined
 		}
+	}
 
-		this.value = new Fraction(int_part).add(frac_part);
+	get value() {
+		if (typeof this._value !== 'undefined') return this._value;
+		// These two not included as an object parameter as they differ in the case of values with "r9".
+		// Example: "0.r9" should have an integer part of 1n. input_int_part should be 0 because it should exactly reflect what is entered.
+		let int_part = digits_to_bigint(this.int_part_digits, this.base);
+		let frac_part = fractional_part_to_fraction(this.input_frac_part ?? "0", this.base);
+
+		if (this.negative) {
+			frac_part.n = -frac_part.n;
+			int_part = -int_part;
+		}
+
+		this._value = new Fraction(int_part).add(frac_part);
+		return this._value;
 	}
 }
 
@@ -177,21 +273,22 @@ class InputScientificNotation {
 	//
 	constructor(string, base) {
 		this.input = string;
-		this.input_base = base;
+		this.base = base;
 		let significand_and_exponent = string.split(EXPONENT_MARKER);
 		if (significand_and_exponent.length < 2) throw new InputParseError("Input isn't scientific notation");
 		if (significand_and_exponent.length > 2) throw new InputParseError("Only one scientific notation marker allowed");
 		if (significand_and_exponent.includes("")) throw new InputParseError("Scientific notation must include both a significand and exponent");
 		this.significand = new InputNumber(significand_and_exponent[0], base);
 		this.exponent = new InputNumber(significand_and_exponent[1], base);
-		if (!this.exponent.value.is_int()) throw new InputUnrepresentableError("Exponent must be an integer");
+	}
 
-		let exponent = this.exponent.value.to_int()
-		let magnitude = new Fraction(BigInt(base) ** abs_bigint(exponent));
-		if (exponent < 0n) {
-			magnitude = magnitude.inverse()
-		}
-		this.value = this.significand.value.multiply(magnitude);
+	get value() {
+		if (typeof this._value !== 'undefined') return this._value;
+
+		let exponent = this.exponent.value;
+		let magnitude = bigint_pow_fraction(this.base, exponent);
+		this._value = this.significand.value.multiply(magnitude);
+		return this._value;
 	}
 }
 
@@ -207,21 +304,35 @@ function to_InputNumber_or_InputScientificNotation(string, base) {
 class InputFraction {
 	constructor(string, base) {
 		this.input_string = string;
-		this.input_base = base;
+		this.base = base;
 		let numerator_and_denominator = string.split(DIVISION);
 		if (numerator_and_denominator.length < 2) throw new InputParseError("Input isn't a fraction");
 		if (numerator_and_denominator.length > 2) throw new InputParseError("Only one fraction allowed");
 		if (numerator_and_denominator.includes("")) throw new InputParseError("Fractions must include both a numerator and denominator");
 		this.numerator = to_InputNumber_or_InputScientificNotation(numerator_and_denominator[0], base);
 		this.denominator = to_InputNumber_or_InputScientificNotation(numerator_and_denominator[1], base);
-		this.value = this.numerator.value.divide(this.denominator.value);
+	}
+
+	get value() {
+		if (typeof this._value !== 'undefined') return this._value;
+
+		if (is_scientific_notation(this.numerator) && is_scientific_notation(this.denominator)) {
+			let exponent = this.numerator.exponent.value.subtract(this.denominator.exponent.value);
+			let magnitude = bigint_pow_fraction(this.base, exponent);
+			this._value = this.numerator.significand.value
+				.divide(this.denominator.significand.value)
+				.multiply(magnitude);
+		} else {
+			this._value = this.numerator.value.divide(this.denominator.value);
+		}
+		return this._value;
 	}
 }
 
 class InputMixedFraction {
 	constructor(string, base) {
 		this.input_string = string;
-		this.input_base = base;
+		this.base = base;
 		let whole_and_fraction_parts = string.split(" ");
 		if (whole_and_fraction_parts.length < 2) throw new InputParseError("Input isn't a mixed fraction");
 		if (whole_and_fraction_parts.length > 2) throw new InputParseError("Only one fraction allowed");
@@ -231,15 +342,41 @@ class InputMixedFraction {
 		if (this.fraction.numerator.value.is_negative() || this.fraction.denominator.value.is_negative()) {
 			throw new InputParseError("Both numerator and denominator must be positive in a mixed fraction");
 		}
+	}
+
+	get value() {
+		if (typeof this._value !== 'undefined') return this._value;
+
 		if (this.whole_part.value.is_positive()) {
-			this.value = this.whole_part.value.add(this.fraction.value);
+			this._value = this.whole_part.value.add(this.fraction.value);
 		} else {
-			this.value = this.whole_part.value.subtract(this.fraction.value);
+			this._value = this.whole_part.value.subtract(this.fraction.value);
 		}
+		return this._value;
 	}
 }
 
-function to_input(string, base = 10) {
+function is_number(input) {
+	return input.constructor.name === "InputNumber";
+}
+
+function is_scientific_notation(input) {
+	return input.constructor.name === "InputScientificNotation";
+}
+
+function is_fraction(input) {
+	return input.constructor.name === "InputFraction";
+}
+
+function is_mixed_fraction(input) {
+	return input.constructor.name === "InputMixedFraction";
+}
+
+function to_input(string, base = 10n) {
+	string = string.trim();
+	if (string === "") {
+		throw new InputParseError("Input cannot be empty");
+	}
 	if (string.split(" ").length > 1) {
 		return new InputMixedFraction(string, base);
 	} else if (string.split(DIVISION).length > 1) {
@@ -249,38 +386,72 @@ function to_input(string, base = 10) {
 	}
 }
 
-// Introduces precision errors.
-function numstr_to_number(numstr) {
-	return Number(numstr);
-}
-
 function abs_bigint(n) {
 	return n >= 0 ? n : -n;
 }
 
-const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const MAX_BASE = DIGITS.length;
+// No checks in place for if the int is indeed nonnegative
+function nonnegative_int_digit_by_digit(digits) {
+	const base = BigInt(digits.length);
+	return function(int) {
+		return Array.from(to_base(int, base), (c) => digits[c]).join(" ");
+	}
+}
 
-function digits_to_bigint(s, base = 10) {
-	if (!Number.isInteger(base) || base < 2 || base > MAX_BASE) {
+function int_digit_by_digit(digits, negative_marker) {
+	const base = BigInt(digits.length);
+	const positive_ints = nonnegative_int_digit_by_digit(digits);
+	return function(int) {
+		let output = positive_ints(digits);
+		if (int >= 0n) return output;
+		return [negative_marker, output].join(" ");
+	}
+}
+
+function rational_digit_by_digit(digits, negative_marker, radix_marker) {
+	const base = BigInt(digits.length);
+	const nonnegative_ints = nonnegative_int_digit_by_digit(digits, negative_marker);
+	return function(fraction) {
+		let output;
+		if (fraction.is_int()) {
+			output = nonnegative_ints(fraction.n);
+		} else {
+			output = [
+				nonnegative_ints(fraction.truncate()),
+				radix_marker,
+				nonnegative_ints(fraction.expect_terminates_and_get(base))
+			].join(" ");
+		}
+		if (!fraction.is_negative()) return output;
+		return [negative_marker, output].join(" ");
+	}
+}
+
+const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const MAX_BASE = BigInt(DIGITS.length);
+
+function digits_to_bigint(s, base = 10n) {
+	if (base < 2n || base > MAX_BASE) {
 		throw new RangeError(`Base must be an int from 2 to ${MAX_BASE}`);
 	}
 
-	const b = BigInt(base);
 	let result = 0n;
 
 	for (const ch of s) {
 		const digit = DIGITS.indexOf(ch);
-		if (digit === -1 || digit >= base) {
+		if (digit === -1) {
+			throw new InputParseError(`Invalid digit "${ch}"`);
+		}
+		if (digit >= base) {
 			throw new InputParseError(`Invalid digit "${ch}" for base ${base}`);
 		}
-		result = result * b + BigInt(digit);
+		result = result * base + BigInt(digit);
 	}
 
 	return result;
 }
 
-function from_base(intstr, base = 10) {
+function from_base(intstr, base) {
 	let s = intstr;
 	let negative = false;
 
@@ -296,37 +467,16 @@ function from_base(intstr, base = 10) {
 	return negative ? -result : result;
 }
 
-function to_base(bigint, base = 10) {
-	if (base == 10) {
-		return String(bigint);
-	}
-	if (!Number.isInteger(base) || base < 2 || base > DIGITS.length) {
+function to_base(bigint, base) {
+	if (base < 2n || base > MAX_BASE) {
 		throw new RangeError(`Base must be an int from 2 to ${MAX_BASE}`);
 	}
-	bigint = BigInt(bigint);
-	if (bigint == 0n) {
-		return "0";
-	}
-	const negative = bigint < 0n;
-	if (negative) {
-		bigint = -bigint;
-	}
-	const b = BigInt(base);
-	const out = [];
-	while (bigint > 0n) {
-		out.push(DIGITS[Number(bigint % b)]);
-		bigint /= b;
-	}
-	if (negative) {
-		out.push("-");
-	}
-	return out.reverse().join("");
+	return bigint.toString(Number(base)).toUpperCase();
 }
 
 // Converts "5" to 1/2 and "125" to 1/8 and stuff
-function fractional_part_to_fraction(str, base = 10) {
+function fractional_part_to_fraction(str, base) {
 	const [a = "", r = ""] = str.split("r");
-	const b = BigInt(base);
 	const n = BigInt(a.length);
 	const m = BigInt(r.length);
 	const A = digits_to_bigint(a, base);
@@ -335,11 +485,11 @@ function fractional_part_to_fraction(str, base = 10) {
 	let num, den;
 	if (r.length === 0) {
 		num = A;
-		den = b ** n;
+		den = base ** n;
 	} else {
-		const rep = b ** m - 1n;
+		const rep = base ** m - 1n;
 		num = A * rep + B;
-		den = b ** n * rep;
+		den = base ** n * rep;
 	}
 
 	return new Fraction(num, den);
@@ -354,12 +504,18 @@ function split_words(string) {
 	return string.split(/\s+/).filter((word) => word !== "");
 }
 
+function magnitude_bigint(n, base) {
+	return (n < 0n ? -n : n).toString(base).length
+}
+
 addEventListener("DOMContentLoaded", (event) => {
 	let to_input_element = document.querySelector('#to_input')
 	let to_output_element = document.querySelector('#to_output')
 	to_input_element.addEventListener("input", (_) => {
 		try {
-			to_output_element.innerHTML = Object.values(systems)[0].to(to_input(to_input_element.value, 10));
+			let output = Object.values(systems)[0].to(to_input(to_input_element.value, 10n));
+			if (output.length > 10_000) throw new OutputTooLargeError();
+			to_output_element.innerHTML = output;
 		} catch(e) {
 			to_output_element.innerHTML = e.message + "!";
 		}
@@ -369,7 +525,7 @@ addEventListener("DOMContentLoaded", (event) => {
 	let from_output_element = document.querySelector('#from_output')
 	from_input_element.addEventListener("input", (_) => {
 		try {
-			from_output_element.innerHTML = Object.values(systems)[0].from(from_input_element.value, 10);
+			from_output_element.innerHTML = Object.values(systems)[0].from(from_input_element.value, 10n);
 		} catch(e) {
 			from_output_element.innerHTML = e.message + "!";
 		}
