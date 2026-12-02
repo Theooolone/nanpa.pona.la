@@ -1,4 +1,6 @@
+**SULI: DO NOT USE AI IN CONTRIBUTIONS TO THIS REPOSITORY!**
 # nanpa.pona.la
+
 The source code for https://nanpa.pona.la/, a website compiling many Toki Pona number systems and providing conversion tools.
 
 To run locally:
@@ -16,3 +18,4 @@ To make changes, fork the repository, edit your fork, then create a pull request
 Changes made to the main branch are automatically pushed to the server.
 
 *o ijo nanpa pona!*
+
