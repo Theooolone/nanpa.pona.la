@@ -212,6 +212,7 @@ const GROUP_SEPERATOR = ",";
 const REPETEND_MARKER = "r";
 const DIVISION = "/";
 const EXPONENT_MARKER = "e";
+const PERCENT = "%";
 
 // LEGAL INPUTS:
 // X is an InputNumber.
@@ -220,6 +221,8 @@ const EXPONENT_MARKER = "e";
 // X - InputNumber
 // Z/Z - InputFraction
 // Z Z/Z - InputMixedFraction
+// A is any class above
+// A% - InputPercentage
 
 // A single decimal number, multiple are found in expressions like "8/9" or "1.35e7"
 // Constructor should only have valid single numbers passed into it, like "1.25", "0", "-1.0r3", "1,000,000", etc. "1/2" and "6e4" won't work.
@@ -356,6 +359,21 @@ class InputMixedFraction {
 	}
 }
 
+class InputPercentage {
+	constructor(string, base) {
+		this.input_string = string;
+		this.base = base;
+		if (string[string.length-1] !== PERCENT) throw new InputParseError("Input isn't a percentage");
+		this.percentage = to_non_percentage(string.substring(0, string.length-1), base);
+	}
+
+	get value() {
+		if (typeof this._value !== 'undefined') return this._value;
+		this._value = this.percentage.value.multiply(new Fraction(1n, this.base ** 2n));
+		return this._value;
+	}
+}
+
 function is_number(input) {
 	return input.constructor.name === "InputNumber";
 }
@@ -372,17 +390,25 @@ function is_mixed_fraction(input) {
 	return input.constructor.name === "InputMixedFraction";
 }
 
-function to_input(string, base = 10n) {
-	string = string.trim();
-	if (string === "") {
-		throw new InputParseError("Input cannot be empty");
-	}
+function to_non_percentage(string, base) {
 	if (string.split(" ").length > 1) {
 		return new InputMixedFraction(string, base);
 	} else if (string.split(DIVISION).length > 1) {
 		return new InputFraction(string, base);
 	} else {
 		return to_InputNumber_or_InputScientificNotation(string, base);
+	}
+}
+
+function to_input(string, base = 10n) {
+	string = string.trim();
+	if (string === "") {
+		throw new InputParseError("Input cannot be empty");
+	}
+	if (string[string.length-1] === PERCENT) {
+		return new InputPercentage(string, base);
+	} else {
+		return to_non_percentage(string, base);
 	}
 }
 
