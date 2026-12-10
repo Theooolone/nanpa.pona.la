@@ -10,6 +10,27 @@ class Fraction {
 		this.d = d / g;
 	}
 
+	// Base 10 la converts "5" to 1/2 and "125" to 1/8 and stuff
+	static from_fractional_part(str, base) {
+		const [a = "", r = ""] = str.split("r");
+		const n = BigInt(a.length);
+		const m = BigInt(r.length);
+		const A = digits_to_bigint(a, base);
+		const B = digits_to_bigint(r, base);
+
+		let num, den;
+		if (r.length === 0) {
+			num = A;
+			den = base ** n;
+		} else {
+			const rep = base ** m - 1n;
+			num = A * rep + B;
+			den = base ** n * rep;
+		}
+
+		return new Fraction(num, den);
+	}
+
 	add(f) {
 		const n = this.n * f.d + f.n * this.d;
 		const d = this.d * f.d;
@@ -106,7 +127,7 @@ class Fraction {
 		return this;
 	}
 
-	expect_int_and_get(message = "Input must be an integer") {
+	expect_int_and_get(message) {
 		return this.expect_int(message).n;
 	}
 
@@ -114,15 +135,19 @@ class Fraction {
 		if (!this.terminates(base)) throw new InputUnrepresentableError(message);
 	}
 
-	expect_terminates_and_get(base, message = "Input must terminate") {
+	// Returns decimal expansion as a string
+	// new Fraction(123n, 10000n).expect_terminates_and_get(10n) === "0123"
+	expect_terminates_and_get(base, message) {
+		if (base < 2n || base > MAX_BASE) {
+			throw new RangeError(`Base must be an int from 2 to ${MAX_BASE}`);
+		}
 		this.expect_terminates(base, message);
 		let f = this.abs();
-		let output = 0n;
+		let output = "";
 		while (true) {
 			f = f.mod(1n).multiply(new Fraction(base));
 			if (f.is_zero()) break;
-			output *= base;
-			output += f.truncate();
+			output += to_base(f.truncate(), base);
 		}
 		return output;
 	}
@@ -260,7 +285,7 @@ class InputNumber {
 		// These two not included as an object parameter as they differ in the case of values with "r9".
 		// Example: "0.r9" should have an integer part of 1n. input_int_part should be 0 because it should exactly reflect what is entered.
 		let int_part = digits_to_bigint(this.int_part_digits, this.base);
-		let frac_part = fractional_part_to_fraction(this.input_frac_part ?? "0", this.base);
+		let frac_part = Fraction.from_fractional_part(this.input_frac_part ?? "0", this.base);
 
 		if (this.negative) {
 			frac_part.n = -frac_part.n;
@@ -417,6 +442,48 @@ function abs_bigint(n) {
 }
 
 // No checks in place for if the int is indeed nonnegative
+function str_nonnegative_int_digit_by_digit(digits) {
+	const base = BigInt(digits.length);
+	return function(string) {
+		return Array.from(string, (c) => digits[c]).join(" ");
+	}
+}
+
+function str_int_digit_by_digit(digits, negative_marker) {
+	const base = BigInt(digits.length);
+	const positive_ints = str_nonnegative_int_digit_by_digit(digits);
+	return function(string) {
+		let positive = true;
+		if (string[0] === "-") {
+			positive = false;
+			string = string.slice(1);
+		}
+		let output = positive_ints(string);
+		if (positive) return output;
+		return [negative_marker, output].join(" ");
+	}
+}
+
+function str_rational_digit_by_digit(digits, negative_marker, radix_marker) {
+	const base = BigInt(digits.length);
+	const nonnegative_ints = nonnegative_int_digit_by_digit(digits, negative_marker);
+	return function(string) {
+		let output;
+		if (fraction.is_int()) {
+			output = nonnegative_ints(fraction.n);
+		} else {
+			output = [
+				nonnegative_ints(fraction.truncate()),
+				radix_marker,
+				nonnegative_ints(fraction.expect_terminates_and_get(base))
+			].join(" ");
+		}
+		if (!fraction.is_negative()) return output;
+		return [negative_marker, output].join(" ");
+	}
+}
+
+// No checks in place for if the int is indeed nonnegative
 function nonnegative_int_digit_by_digit(digits) {
 	const base = BigInt(digits.length);
 	return function(int) {
@@ -428,7 +495,7 @@ function int_digit_by_digit(digits, negative_marker) {
 	const base = BigInt(digits.length);
 	const positive_ints = nonnegative_int_digit_by_digit(digits);
 	return function(int) {
-		let output = positive_ints(digits);
+		let output = positive_ints(int);
 		if (int >= 0n) return output;
 		return [negative_marker, output].join(" ");
 	}
@@ -436,7 +503,8 @@ function int_digit_by_digit(digits, negative_marker) {
 
 function rational_digit_by_digit(digits, negative_marker, radix_marker) {
 	const base = BigInt(digits.length);
-	const nonnegative_ints = nonnegative_int_digit_by_digit(digits, negative_marker);
+	const nonnegative_ints = nonnegative_int_digit_by_digit(digits);
+	const str_nonnegative_ints = str_nonnegative_int_digit_by_digit(digits);
 	return function(fraction) {
 		let output;
 		if (fraction.is_int()) {
@@ -445,7 +513,7 @@ function rational_digit_by_digit(digits, negative_marker, radix_marker) {
 			output = [
 				nonnegative_ints(fraction.truncate()),
 				radix_marker,
-				nonnegative_ints(fraction.expect_terminates_and_get(base))
+				str_nonnegative_ints(fraction.expect_terminates_and_get(base))
 			].join(" ");
 		}
 		if (!fraction.is_negative()) return output;
@@ -481,8 +549,8 @@ function from_base(intstr, base) {
 	let s = intstr;
 	let negative = false;
 
-	if (s[0] === "-" || s[0] === "+") {
-		negative = s[0] === "-";
+	if (s[0] === "-") {
+		negative = true;
 		s = s.slice(1);
 	}
 	if (s === "") {
@@ -498,27 +566,6 @@ function to_base(bigint, base) {
 		throw new RangeError(`Base must be an int from 2 to ${MAX_BASE}`);
 	}
 	return bigint.toString(Number(base)).toUpperCase();
-}
-
-// Converts "5" to 1/2 and "125" to 1/8 and stuff
-function fractional_part_to_fraction(str, base) {
-	const [a = "", r = ""] = str.split("r");
-	const n = BigInt(a.length);
-	const m = BigInt(r.length);
-	const A = digits_to_bigint(a, base);
-	const B = digits_to_bigint(r, base);
-
-	let num, den;
-	if (r.length === 0) {
-		num = A;
-		den = base ** n;
-	} else {
-		const rep = base ** m - 1n;
-		num = A * rep + B;
-		den = base ** n * rep;
-	}
-
-	return new Fraction(num, den);
 }
 
 function gcd(x, y) {
