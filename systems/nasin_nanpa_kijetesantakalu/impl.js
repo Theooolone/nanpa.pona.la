@@ -20,6 +20,6 @@ systems["nasin_nanpa_kijetesantakalu"] = {
 			if (word == "kiJEtesantakalu") words[i] = "5";
 		});
 
-		return numstring_to_bigint(words.join(""), 6);
+		return digits_to_bigint(words.join(""), 6n);
 	}
 }
