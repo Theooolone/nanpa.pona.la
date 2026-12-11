@@ -103,6 +103,9 @@ $any_impl_included = $py_impl_included or $js_impl_included;
 			</div>
 			<div class="pane" id="right">
 				<h1>Tools</h1>
+				<p>Base</p>
+				<input type="range" min="2" max="36" value="10" class="slider" id="base_slider">
+				<span id="base_indicator">10</span>
 				<p>Convert to <?=$display_article?>:</p>
 				<input id="to_input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
 				<p id="to_output">(Output here)</p><br>

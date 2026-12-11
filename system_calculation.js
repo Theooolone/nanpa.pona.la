@@ -696,26 +696,47 @@ function magnitude_bigint(n, base) {
 	return (n < 0n ? -n : n).toString(base).length
 }
 
+
+
 addEventListener("DOMContentLoaded", (event) => {
-	let to_input_element = document.querySelector('#to_input')
-	let to_output_element = document.querySelector('#to_output')
-	to_input_element.addEventListener("input", (_) => {
+	let base = 10n;
+
+	let to_input_element = document.querySelector("#to_input");
+	let to_output_element = document.querySelector("#to_output");
+	let from_input_element = document.querySelector('#from_input');
+	let from_output_element = document.querySelector('#from_output');
+
+	function to_system() {
 		try {
-			let output = Object.values(systems)[0].to(to_input(to_input_element.value, 10n));
+			let output = Object.values(systems)[0].to(to_input(to_input_element.value, base));
 			if (output.length > 10_000) throw new OutputTooLargeError();
 			to_output_element.innerHTML = output;
 		} catch(e) {
 			to_output_element.innerHTML = e.message + "!";
 		}
-	})
+	}
 
-	let from_input_element = document.querySelector('#from_input')
-	let from_output_element = document.querySelector('#from_output')
-	from_input_element.addEventListener("input", (_) => {
+	function from_system() {
 		try {
 			from_output_element.innerHTML = Object.values(systems)[0].from(from_input_element.value, 10n);
 		} catch(e) {
 			from_output_element.innerHTML = e.message + "!";
 		}
+	}
+
+	to_input_element.addEventListener("input", (_) => {to_system()});
+	from_input_element.addEventListener("input", (_) => {from_system()});
+
+	let base_slider = document.querySelector("#base_slider")
+	let base_view = document.querySelector("#base_indicator")
+
+	base_slider.addEventListener("input", (_) => {
+		base_view.innerHTML = base_slider.value;
+		base = BigInt(base_slider.value);
+		to_system();
+		from_system();
 	})
+
+	to_system();
+	from_system();
 })
