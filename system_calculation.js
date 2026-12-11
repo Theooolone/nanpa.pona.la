@@ -32,12 +32,14 @@ class Fraction {
 	}
 
 	add(f) {
+		if (typeof f === "bigint") f = new Fraction(f);
 		const n = this.n * f.d + f.n * this.d;
 		const d = this.d * f.d;
 		return new Fraction(n, d);
 	}
 
 	subtract(f) {
+		if (typeof f === "bigint") f = new Fraction(f);
 		return this.add(f.negate());
 	}
 
@@ -46,12 +48,14 @@ class Fraction {
 	}
 
 	multiply(f) {
+		if (typeof f === "bigint") f = new Fraction(f);
 		const n = this.n * f.n;
 		const d = this.d * f.d;
 		return new Fraction(n, d);
 	}
 
 	divide(f) {
+		if (typeof f === "bigint") f = new Fraction(f);
 		return this.multiply(f.inverse());
 	}
 
@@ -81,9 +85,9 @@ class Fraction {
 	}
 
 	sign() {
-		if (is_zero()) return 0;
-		if (is_negative()) return -1;
-		return 1;
+		if (is_zero()) return 0n;
+		if (is_negative()) return -1n;
+		return 1n;
 	}
 
 	is_positive() {
@@ -96,6 +100,19 @@ class Fraction {
 
 	is_zero() {
 		return this.n === 0n;
+	}
+
+	greater_than(f) {
+		return this.subtract(f).is_positive();
+	}
+
+	lesser_than(f) {
+		return this.subtract(f).is_negative();
+	}
+
+	equal_to(f) {
+		if (typeof f === "bigint") f = new Fraction(f);
+		return this.n === f.n && this.d === f.d;
 	}
 
 	abs() {
@@ -145,15 +162,45 @@ class Fraction {
 		let f = this.abs();
 		let output = "";
 		while (true) {
-			f = f.mod(1n).multiply(new Fraction(base));
+			f = f.mod(1n).multiply(base);
 			if (f.is_zero()) break;
 			output += to_base(f.truncate(), base);
 		}
 		return output;
 	}
 
+	// the floor of the log of the absolute value
+	// Could this be optimised? right now it converts the entire thing to a string and gets the length...
+	// does it even need to be optimised?
+	exponent(base) {
+		let f = this.abs();
+		let negative = f.lesser_than(1n);
+		if (negative) f = f.inverse();
+		let abs = BigInt(to_base(f.truncate(), base).length) - 1n;
+		if (negative) {
+			// Weird extra thing idk how to explain it, for below 1 it needs ceil instead of floor which
+			// differs by only these points that are exactly equal to a power of the base
+			if (f.divide(base ** abs).equal_to(1n)) return -abs;
+			return -abs - 1n;
+		} else {
+			return abs;
+		}
+	}
+
+	significand(base) {
+		let exponent = -this.exponent(base);
+		let magnitude = base ** abs_bigint(this.exponent(base));
+		if (exponent < 0n) {
+			return this.divide(magnitude);
+		} else {
+			return this.multiply(magnitude);
+		}
+	}
+
 	toString() {
+		if (this.is_int()) return this.expect_int_and_get();
 		let int_part = this.truncate();
+		if (this.terminates(10n)) return `${this.truncate()}.${this.expect_terminates_and_get(10n)}`;
 		if (int_part !== 0n) {
 			let frac_part = this.mod(1n).abs();
 			return `${int_part} ${frac_part.n}/${frac_part.d}`;
@@ -292,7 +339,7 @@ class InputNumber {
 			int_part = -int_part;
 		}
 
-		this._value = new Fraction(int_part).add(frac_part);
+		this._value = frac_part.add(int_part);
 		return this._value;
 	}
 }
@@ -394,7 +441,7 @@ class InputPercentage {
 
 	get value() {
 		if (typeof this._value !== 'undefined') return this._value;
-		this._value = this.percentage.value.multiply(new Fraction(1n, this.base ** 2n));
+		this._value = this.percentage.value.divide(this.base ** 2n);
 		return this._value;
 	}
 }
@@ -413,6 +460,14 @@ function is_fraction(input) {
 
 function is_mixed_fraction(input) {
 	return input.constructor.name === "InputMixedFraction";
+}
+
+function is_percentage(input) {
+	return input.constructor.name === "InputPercentage";
+}
+
+function is_not_fraction_types(input) {
+	return is_number(input) || is_scientific_notation(input) || is_percentage(input);
 }
 
 function to_non_percentage(string, base) {
@@ -519,6 +574,66 @@ function rational_digit_by_digit(digits, negative_marker, radix_marker) {
 		if (!fraction.is_negative()) return output;
 		return [negative_marker, output].join(" ");
 	}
+}
+
+/*
+possible return values:
+{
+	type: "number",
+	value
+}
+{
+	type: "scientific notation",
+	significand,
+	exponent
+}
+{
+	type: "fraction",
+	numerator,
+	denominator
+}
+{
+	type: "mixed fraction",
+	numerator,
+	denominator,
+	integer
+}
+{
+	type: "percentage",
+	value
+}
+should prob switch over to TypeScript atp, this is pain
+
+This function shouldn't throw expect errors
+*/
+function output_method_heuristic(input, output_base, desired_types /* list of supported types as string, excluding number */) {
+	if (desired_types.length === 0) throw new Error("Unspecified desired types");
+	if (is_not_fraction_types(input) && desired_types.includes("scientific notation")) {
+		let [true_significand, true_exponent] = normalize_scientific_notation(input, output_base);
+		if (true_exponent <= -4n) {
+			return { type: "scientific notation", significand: true_significand, exponent: true_exponent };
+		}
+		if (true_significand.terminates() && true_exponent > 4n) {
+			if (true_significand.expect_terminates_and_get(output_base).length < true_exponent/2n) {
+				return { type: "scientific notation", significand: true_significand, exponent: true_exponent };
+			}
+		}
+	}
+	return { type: "number", value: input.value };
+}
+
+function normalize_scientific_notation(input, base) {
+	if (is_scientific_notation(input)) {
+		return [
+			input.significand.value.significand(base),
+			input.exponent.value.add(input.significand.value.exponent(base))
+		];
+	} else if (is_not_fraction_types(input)) {
+		return [
+			input.value.significand(base),
+			new Fraction(input.value.exponent(base))
+		];
+	} else throw new Error("Bad input to normalize_scientific_notation");
 }
 
 const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
